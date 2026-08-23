@@ -5,7 +5,6 @@ from datetime import datetime, timedelta
 import plotly.graph_objects as go
 import re
 from io import StringIO
-import calendar
 
 # =================== ОПРЕДЕЛЕНИЯ ===================
 FLAGS = {
@@ -85,15 +84,23 @@ if 'odds_data' not in st.session_state:
     st.session_state.odds_data = {}
 if 'uploaded_csvs' not in st.session_state:
     st.session_state.uploaded_csvs = {}
+
+# ---- Инициализация весов модели с проверкой наличия всех ключей ----
+DEFAULT_WEIGHTS = {
+    'weight_form': 0.4,
+    'weight_season': 0.2,
+    'weight_h2h': 0.2,
+    'weight_attack_defense': 0.2,
+    'home_boost': 0.07,
+    'form_matches': 5
+}
 if 'model_weights' not in st.session_state:
-    st.session_state.model_weights = {
-        'weight_form': 0.4,
-        'weight_season': 0.2,
-        'weight_h2h': 0.2,
-        'weight_attack_defense': 0.2,
-        'home_boost': 0.07,
-        'form_matches': 5
-    }
+    st.session_state.model_weights = DEFAULT_WEIGHTS.copy()
+else:
+    # Добавляем недостающие ключи из DEFAULT_WEIGHTS
+    for key, val in DEFAULT_WEIGHTS.items():
+        if key not in st.session_state.model_weights:
+            st.session_state.model_weights[key] = val
 
 # ---- Ограничение для TheOddsAPI ----
 if 'odds_request_count' not in st.session_state:
@@ -272,7 +279,7 @@ def fetch_odds_from_odds_api(api_key, sport='soccer', region='eu', market='h2h')
         st.warning(f"Ошибка загрузки коэффициентов: {e}")
         return {}
 
-# ---- Функции для работы с CSV (улучшенные) ----
+# ---- Функции для работы с CSV ----
 @st.cache_data(ttl=3600)
 def load_csv_from_url(url):
     try:
@@ -292,7 +299,6 @@ def load_csv_from_url(url):
         df = df.dropna(subset=['Date'])
         if 'FTHG' in df.columns and 'FTAG' in df.columns:
             df = df.rename(columns={'FTHG': 'HomeGoals', 'FTAG': 'AwayGoals'})
-        # Добавим колонку с днём недели и количеством дней отдыха (потом)
         return df
     except:
         return None
@@ -300,13 +306,10 @@ def load_csv_from_url(url):
 def get_current_season_csv_url(league_code):
     """Формирует URL для текущего сезона (2026/27)"""
     current_year = datetime.now().year
-    # Сезон начинается в августе, поэтому если сейчас август или позже, используем текущий год
-    # Иначе используем предыдущий год (для начала сезона)
     if datetime.now().month >= 8:
         season_start = current_year
     else:
         season_start = current_year - 1
-    # Пробуем разные варианты URL
     urls = [
         f"https://www.football-data.co.uk/new/{league_code}.csv",
         f"https://www.football-data.co.uk/current/{league_code}.csv",
@@ -1019,7 +1022,7 @@ for i, league_name in enumerate(league_names):
             fig.update_layout(barmode='group', yaxis_title='Вероятность', xaxis_tickangle=-45, height=400)
             st.plotly_chart(fig, use_container_width=True)
 
-# --- Вкладка "⭐ Лучшие матчи" (аналогично, но используем те же улучшения) ---
+# --- Вкладка "⭐ Лучшие матчи" (используем те же улучшения) ---
 with tabs[-1]:
     st.header("⭐ Лучшие матчи по валуйности")
     st.caption("Здесь собраны все матчи из всех лиг, отсортированные по убыванию валуйности (звёзд). Коэффициенты берутся из введённых в лигах и автоматически обновляются.")
