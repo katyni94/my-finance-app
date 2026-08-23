@@ -75,6 +75,14 @@ if 'odds_data' not in st.session_state:
     st.session_state.odds_data = {}
 if 'uploaded_csvs' not in st.session_state:
     st.session_state.uploaded_csvs = {}
+# Настройки модели (по умолчанию)
+if 'model_weights' not in st.session_state:
+    st.session_state.model_weights = {
+        'weight_form': 0.5,
+        'weight_season': 0.3,
+        'weight_h2h': 0.2,
+        'home_boost': 0.07  # новое значение
+    }
 
 # ---- Ограничение для TheOddsAPI ----
 if 'odds_request_count' not in st.session_state:
@@ -253,7 +261,31 @@ def fetch_odds_from_odds_api(api_key, sport='soccer', region='eu', market='h2h')
         st.warning(f"Ошибка загрузки коэффициентов: {e}")
         return {}
 
-# ---- Новые функции для улучшенного алгоритма ----
+# ---- Функции для работы с CSV ----
+@st.cache_data(ttl=3600)
+def load_csv_from_url(url):
+    """Загружает CSV по URL с кэшированием"""
+    try:
+        response = requests.get(url, timeout=10)
+        if response.status_code != 200:
+            return None
+        df = pd.read_csv(StringIO(response.text))
+        # Преобразуем дату
+        for fmt in ('%d/%m/%Y', '%d-%m-%Y', '%Y-%m-%d', '%m/%d/%Y'):
+            try:
+                df['Date'] = pd.to_datetime(df['Date'], format=fmt, errors='coerce')
+                break
+            except:
+                continue
+        if df['Date'].isna().all():
+            df['Date'] = pd.to_datetime(df['Date'], dayfirst=True, errors='coerce')
+        df = df.dropna(subset=['Date'])
+        if 'FTHG' in df.columns and 'FTAG' in df.columns:
+            df = df.rename(columns={'FTHG': 'HomeGoals', 'FTAG': 'AwayGoals'})
+        return df
+    except:
+        return None
+
 def find_team_name_mapping(api_name, csv_team_names):
     api_clean = clean_team_name(api_name).lower()
     for csv_name in csv_team_names:
@@ -324,7 +356,7 @@ def get_h2h(csv_df, home_team, away_team, n_matches=3):
         return 0.33, 0.34, 0.33
     return wins_home/total, draws/total, wins_away/total
 
-# ---- Функция загрузки данных для лиги (упрощённая, без CSV) ----
+# ---- Функция загрузки данных для лиги (упрощённая) ----
 def load_league_data(league_name, force=False):
     if force and league_name in st.session_state.league_cache:
         del st.session_state.league_cache[league_name]
@@ -352,7 +384,6 @@ def load_league_data(league_name, force=False):
         odds_data = {}
         if odds_key:
             odds_data = fetch_odds_from_odds_api(odds_key)
-        # если ключа нет, просто оставляем пустым
         
         st.session_state.league_cache[league_name] = {
             'matches': matches,
@@ -376,6 +407,38 @@ with st.sidebar:
     )
     st.session_state.selected_bookmaker = bookmaker
     show_only_value = st.checkbox("Показать только матчи с явными преимуществами", value=False)
+    
+    st.divider()
+    st.subheader("🧠 Веса модели")
+    # Ползунки для настройки весов
+    weight_form = st.slider(
+        "Вес формы (последние 5 матчей)",
+        min_value=0.0, max_value=1.0, value=st.session_state.model_weights['weight_form'], step=0.05
+    )
+    weight_season = st.slider(
+        "Вес сезонного рейтинга (очки за игру)",
+        min_value=0.0, max_value=1.0, value=st.session_state.model_weights['weight_season'], step=0.05
+    )
+    weight_h2h = st.slider(
+        "Вес личных встреч",
+        min_value=0.0, max_value=1.0, value=st.session_state.model_weights['weight_h2h'], step=0.05
+    )
+    home_boost = st.slider(
+        "Бонус домашнего поля",
+        min_value=0.0, max_value=0.20, value=st.session_state.model_weights['home_boost'], step=0.01, format="%.2f"
+    )
+    # Нормализуем сумму весов (кроме home_boost, т.к. он добавляется отдельно)
+    total = weight_form + weight_season + weight_h2h
+    if total > 0:
+        weight_form = weight_form / total
+        weight_season = weight_season / total
+        weight_h2h = weight_h2h / total
+    # Сохраняем в сессию
+    st.session_state.model_weights['weight_form'] = weight_form
+    st.session_state.model_weights['weight_season'] = weight_season
+    st.session_state.model_weights['weight_h2h'] = weight_h2h
+    st.session_state.model_weights['home_boost'] = home_boost
+    
     st.divider()
     refresh_league = st.selectbox("Выберите лигу для обновления", list(FLAGS.keys()), key="refresh_league_select")
     if st.button("🔄 Обновить данные для выбранной лиги"):
@@ -394,14 +457,29 @@ with st.sidebar:
     
     st.divider()
     st.header("📁 Загрузить CSV")
-    st.caption("Загрузите CSV-файл для выбранной лиги. Файлы хранятся отдельно для каждой лиги.")
+    st.caption("Загрузите CSV-файл для выбранной лиги. Файлы хранятся в сессии (сбрасываются при обновлении страницы).")
     csv_league_to_upload = st.selectbox(
         "Выберите лигу для загрузки CSV",
         list(FLAGS.keys()),
         key="csv_league_select"
     )
+    
+    # Альтернативный способ: загрузка по URL
+    st.subheader("Или по ссылке")
+    csv_url = st.text_input("Введите прямую ссылку на CSV-файл (например, с GitHub)", key="csv_url_input")
+    if csv_url:
+        if st.button("Загрузить по ссылке"):
+            df = load_csv_from_url(csv_url)
+            if df is not None and not df.empty:
+                st.session_state.uploaded_csvs[csv_league_to_upload] = df
+                st.success(f"✅ CSV загружен из URL для {csv_league_to_upload}! {len(df)} матчей.")
+                load_league_data(csv_league_to_upload, force=True)
+                st.rerun()
+            else:
+                st.error("Не удалось загрузить CSV по ссылке. Проверьте URL.")
+    
     uploaded_file = st.file_uploader(
-        "Выберите CSV-файл",
+        "Выберите CSV-файл с компьютера",
         type=["csv"],
         key="csv_uploader_main"
     )
@@ -410,7 +488,6 @@ with st.sidebar:
             df = pd.read_csv(uploaded_file)
             # Проверяем структуру
             if 'Date' in df.columns and 'HomeTeam' in df.columns and 'AwayTeam' in df.columns:
-                # Конвертируем дату
                 for fmt in ('%d/%m/%Y', '%d-%m-%Y', '%Y-%m-%d', '%m/%d/%Y'):
                     try:
                         df['Date'] = pd.to_datetime(df['Date'], format=fmt, errors='coerce')
@@ -426,7 +503,6 @@ with st.sidebar:
                     st.warning("⚠️ В файле нет колонок с голами (FTHG/FTAG или HomeGoals/AwayGoals). Форма команд будет рассчитываться без разницы голов.")
                 st.session_state.uploaded_csvs[csv_league_to_upload] = df
                 st.success(f"✅ Файл загружен для {csv_league_to_upload}! {len(df)} матчей.")
-                # Принудительно обновляем кэш этой лиги (только матчи и статистику)
                 load_league_data(csv_league_to_upload, force=True)
                 st.rerun()
             else:
@@ -496,12 +572,12 @@ with st.sidebar:
     with st.expander("ℹ️ Как это работает"):
         st.markdown(f"""
         **Букмекерская контора:** {st.session_state.selected_bookmaker}
-        **🤖 ИИ-прогнозы от Bet Better:** Бесплатный сервис на основе машинного обучения. Доступен для топ-лиг (АПЛ, Ла Лига, Бундеслига, Серия А, Лига 1, Лига Чемпионов).
-        **📊 Улучшенная модель:** использует форму команд за последние 5 матчей, личные встречи и сезонный рейтинг. Для работы требуется загрузка CSV-файла (скачайте с football-data.co.uk и загрузите в приложение).
+        **🧠 Веса модели:** Вы можете настроить важность каждого фактора в боковой панели.
+        **📊 Улучшенная модель:** использует форму команд за последние 5 матчей, личные встречи и сезонный рейтинг. Для работы требуется загрузка CSV-файла (скачайте с football-data.co.uk и загрузите в приложение или укажите ссылку).
         **📈 Коэффициенты:** Загружаются через TheOddsAPI (если есть ключ и лимит). Если не загрузились, появляются компактные поля для ручного ввода.
         **🧩 Комбинации:** Выбирайте матчи чекбоксом «➕ В комбинацию» под карточкой.
         **🔄 Обновление данных:** Нажмите кнопку «Обновить данные для выбранной лиги».
-        **📁 Загрузка CSV:** Скачайте CSV-файл с football-data.co.uk и загрузите его для конкретной лиги. Файлы хранятся отдельно для каждой лиги.
+        **📁 Загрузка CSV:** Загрузите CSV-файл с компьютера или по ссылке (например, с GitHub). Файлы хранятся в сессии браузера.
         """)
 
 # =================== ВКЛАДКИ ===================
@@ -568,7 +644,7 @@ for i, league_name in enumerate(league_names):
                         ai_pick = pick
                         break
             
-            # ---- Расчёт вероятностей (улучшенный алгоритм) ----
+            # ---- Расчёт вероятностей (улучшенный алгоритм с настраиваемыми весами) ----
             h_points = 0
             h_played = 1
             a_points = 0
@@ -605,20 +681,20 @@ for i, league_name in enumerate(league_names):
                     away_form_points, _ = get_team_form(csv_df, away_csv_name, 5)
                     h2h_home, h2h_draw, h2h_away = get_h2h(csv_df, home_csv_name, away_csv_name, 3)
             
-            # ---- Комбинированный рейтинг ----
+            # ---- Комбинированный рейтинг с весами из настроек ----
             home_form_ratio = min(home_form_points / 15.0, 1.0)
             away_form_ratio = min(away_form_points / 15.0, 1.0)
             h_ppg_norm = min(h_ppg / 3.0, 1.0)
             a_ppg_norm = min(a_ppg / 3.0, 1.0)
             
-            weight_form = 0.5
-            weight_season = 0.3
-            weight_h2h = 0.2
+            wf = st.session_state.model_weights['weight_form']
+            ws = st.session_state.model_weights['weight_season']
+            wh = st.session_state.model_weights['weight_h2h']
+            hb = st.session_state.model_weights['home_boost']
             
-            home_strength = (home_form_ratio * weight_form) + (h_ppg_norm * weight_season) + (h2h_home * weight_h2h)
-            away_strength = (away_form_ratio * weight_form) + (a_ppg_norm * weight_season) + (h2h_away * weight_h2h)
-            home_boost = 0.10
-            home_strength += home_boost
+            home_strength = (home_form_ratio * wf) + (h_ppg_norm * ws) + (h2h_home * wh)
+            away_strength = (away_form_ratio * wf) + (a_ppg_norm * ws) + (h2h_away * wh)
+            home_strength += hb  # бонус домашнего поля
             
             total_strength = home_strength + away_strength
             if total_strength > 0:
@@ -864,7 +940,6 @@ with tabs[-1]:
         league_data = st.session_state.league_cache.get(league_name, None)
         if not league_data or not league_data['matches']:
             continue
-        # Получаем CSV напрямую
         csv_df = st.session_state.uploaded_csvs.get(league_name, None)
         matches = league_data['matches']
         team_stats = league_data['team_stats']
@@ -928,19 +1003,19 @@ with tabs[-1]:
                     away_form_points, _ = get_team_form(csv_df, away_csv_name, 5)
                     h2h_home, h2h_draw, h2h_away = get_h2h(csv_df, home_csv_name, away_csv_name, 3)
             
+            wf = st.session_state.model_weights['weight_form']
+            ws = st.session_state.model_weights['weight_season']
+            wh = st.session_state.model_weights['weight_h2h']
+            hb = st.session_state.model_weights['home_boost']
+            
             home_form_ratio = min(home_form_points / 15.0, 1.0)
             away_form_ratio = min(away_form_points / 15.0, 1.0)
             h_ppg_norm = min(h_ppg / 3.0, 1.0)
             a_ppg_norm = min(a_ppg / 3.0, 1.0)
             
-            weight_form = 0.5
-            weight_season = 0.3
-            weight_h2h = 0.2
-            
-            home_strength = (home_form_ratio * weight_form) + (h_ppg_norm * weight_season) + (h2h_home * weight_h2h)
-            away_strength = (away_form_ratio * weight_form) + (a_ppg_norm * weight_season) + (h2h_away * weight_h2h)
-            home_boost = 0.10
-            home_strength += home_boost
+            home_strength = (home_form_ratio * wf) + (h_ppg_norm * ws) + (h2h_home * wh)
+            away_strength = (away_form_ratio * wf) + (a_ppg_norm * ws) + (h2h_away * wh)
+            home_strength += hb
             
             total_strength = home_strength + away_strength
             if total_strength > 0:
