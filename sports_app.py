@@ -25,7 +25,6 @@ COMP_IDS = {
     "Лига Чемпионов": 2001,
 }
 
-# Сопоставление лиг с кодами для football-data.co.uk
 LEAGUE_CODES = {
     "АПЛ (Англия)": "E0",
     "Ла Лига (Испания)": "SP1",
@@ -85,7 +84,6 @@ if 'odds_data' not in st.session_state:
 if 'uploaded_csvs' not in st.session_state:
     st.session_state.uploaded_csvs = {}
 
-# ---- Инициализация весов модели с проверкой наличия всех ключей ----
 DEFAULT_WEIGHTS = {
     'weight_form': 0.4,
     'weight_season': 0.2,
@@ -97,12 +95,10 @@ DEFAULT_WEIGHTS = {
 if 'model_weights' not in st.session_state:
     st.session_state.model_weights = DEFAULT_WEIGHTS.copy()
 else:
-    # Добавляем недостающие ключи из DEFAULT_WEIGHTS
     for key, val in DEFAULT_WEIGHTS.items():
         if key not in st.session_state.model_weights:
             st.session_state.model_weights[key] = val
 
-# ---- Ограничение для TheOddsAPI ----
 if 'odds_request_count' not in st.session_state:
     st.session_state.odds_request_count = 0
 if 'odds_request_date' not in st.session_state:
@@ -117,7 +113,6 @@ def can_request_odds(limit=500):
         return False, st.session_state.odds_request_count, limit
     return True, st.session_state.odds_request_count, limit
 
-# ---- Функции для работы с коэффициентами ----
 def update_odds_from_session():
     for key in list(st.session_state.keys()):
         if key.startswith('num_') and key.endswith('_h'):
@@ -141,7 +136,6 @@ def get_odds(match_id):
         st.session_state.odds_data[match_id] = {'h': 2.0, 'd': 3.0, 'a': 2.0}
     return st.session_state.odds_data[match_id]
 
-# ---- Словарь лиг Bet Better ----
 BETBETTER_LEAGUES = {
     "АПЛ (Англия)": "soccer/epl",
     "Ла Лига (Испания)": "soccer/la-liga",
@@ -177,7 +171,6 @@ def clean_team_name(name):
     name = re.sub(r'\s+AFC$', '', name)
     return name
 
-# ---- Загрузка ключей ----
 football_key = st.secrets.get("FOOTBALL_API_KEY")
 if not football_key:
     football_key = st.text_input("Введите API-ключ Football-Data.org", type="password")
@@ -187,7 +180,6 @@ if not football_key:
 
 odds_key = st.secrets.get("ODDS_API_KEY")
 
-# ---- Функции загрузки данных ----
 @st.cache_data(ttl=300)
 def fetch_matches_and_standings(comp_id, api_key):
     headers = {'X-Auth-Token': api_key}
@@ -279,7 +271,6 @@ def fetch_odds_from_odds_api(api_key, sport='soccer', region='eu', market='h2h')
         st.warning(f"Ошибка загрузки коэффициентов: {e}")
         return {}
 
-# ---- Функции для работы с CSV ----
 @st.cache_data(ttl=3600)
 def load_csv_from_url(url):
     try:
@@ -287,7 +278,6 @@ def load_csv_from_url(url):
         if response.status_code != 200:
             return None
         df = pd.read_csv(StringIO(response.text))
-        # Преобразуем дату
         for fmt in ('%d/%m/%Y', '%d-%m-%Y', '%Y-%m-%d', '%m/%d/%Y'):
             try:
                 df['Date'] = pd.to_datetime(df['Date'], format=fmt, errors='coerce')
@@ -304,7 +294,6 @@ def load_csv_from_url(url):
         return None
 
 def get_current_season_csv_url(league_code):
-    """Формирует URL для текущего сезона (2026/27)"""
     current_year = datetime.now().year
     if datetime.now().month >= 8:
         season_start = current_year
@@ -319,7 +308,6 @@ def get_current_season_csv_url(league_code):
     return urls
 
 def load_csv_auto(league_code):
-    """Пытается загрузить свежий CSV для лиги с football-data.co.uk"""
     urls = get_current_season_csv_url(league_code)
     for url in urls:
         df = load_csv_from_url(url)
@@ -338,7 +326,6 @@ def find_team_name_mapping(api_name, csv_team_names):
     return None
 
 def get_team_form_and_stats(csv_df, team_name, n_matches=5):
-    """Возвращает: очки, разницу голов, средние забитые, средние пропущенные за последние n матчей, а также домашние/гостевые"""
     if not pd.api.types.is_datetime64_any_dtype(csv_df['Date']):
         csv_df['Date'] = pd.to_datetime(csv_df['Date'], errors='coerce')
     csv_df = csv_df.dropna(subset=['Date'])
@@ -351,10 +338,8 @@ def get_team_form_and_stats(csv_df, team_name, n_matches=5):
             df_past = df_past.rename(columns={'FTHG': 'HomeGoals', 'FTAG': 'AwayGoals'})
         else:
             return 0, 0, 0, 0, 0, 0, 0, 0
-    # Все матчи команды (дома и в гостях)
     home_matches = df_past[df_past['HomeTeam'] == team_name].copy()
     away_matches = df_past[df_past['AwayTeam'] == team_name].copy()
-    # Общие показатели за последние n матчей (дома+в гостях)
     all_matches = pd.concat([home_matches, away_matches]).sort_values('Date', ascending=False)
     last_n = all_matches.head(n_matches)
     if last_n.empty:
@@ -363,7 +348,6 @@ def get_team_form_and_stats(csv_df, team_name, n_matches=5):
     form_gd = last_n.apply(lambda row: (row['HomeGoals'] - row['AwayGoals']) if row['HomeTeam'] == team_name else (row['AwayGoals'] - row['HomeGoals']), axis=1).sum()
     avg_goals_scored = last_n.apply(lambda row: row['HomeGoals'] if row['HomeTeam'] == team_name else row['AwayGoals'], axis=1).mean()
     avg_goals_conceded = last_n.apply(lambda row: row['AwayGoals'] if row['HomeTeam'] == team_name else row['HomeGoals'], axis=1).mean()
-    # Отдельно домашние и гостевые за последние n матчей (если есть)
     home_last = home_matches.sort_values('Date', ascending=False).head(n_matches)
     away_last = away_matches.sort_values('Date', ascending=False).head(n_matches)
     home_form_points = home_last.apply(lambda row: 3 if row['HomeGoals'] > row['AwayGoals'] else (1 if row['HomeGoals'] == row['AwayGoals'] else 0), axis=1).sum() if not home_last.empty else 0
@@ -407,7 +391,6 @@ def get_h2h(csv_df, home_team, away_team, n_matches=3):
         return 0.33, 0.34, 0.33
     return wins_home/total, draws/total, wins_away/total
 
-# ---- Функция загрузки данных для лиги ----
 def load_league_data(league_name, force=False):
     if force and league_name in st.session_state.league_cache:
         del st.session_state.league_cache[league_name]
@@ -485,7 +468,6 @@ with st.sidebar:
         "Количество матчей для формы",
         min_value=3, max_value=15, value=st.session_state.model_weights['form_matches'], step=1
     )
-    # Нормализуем сумму весов (кроме home_boost и form_matches)
     total = weight_form + weight_season + weight_h2h + weight_attack_defense
     if total > 0:
         weight_form = weight_form / total
@@ -524,7 +506,6 @@ with st.sidebar:
         key="csv_league_select"
     )
     
-    # Альтернативный способ: загрузка по URL
     st.subheader("Или по ссылке")
     csv_url = st.text_input("Введите прямую ссылку на CSV-файл (например, с GitHub)", key="csv_url_input")
     if csv_url:
@@ -654,16 +635,13 @@ for i, league_name in enumerate(league_names):
             st.info(f"Нет предстоящих матчей в {league_name}.")
             continue
         
-        # Получаем CSV: сначала из uploaded_csvs, если нет, пытаемся загрузить автоматически
         csv_df = st.session_state.uploaded_csvs.get(league_name, None)
         if csv_df is None or csv_df.empty:
-            # Пытаемся загрузить автоматически (свежий файл)
             league_code = LEAGUE_CODES.get(league_name, None)
             if league_code:
                 csv_df = load_csv_auto(league_code)
                 if csv_df is not None and not csv_df.empty:
                     st.info(f"📊 Автоматически загружен свежий CSV для {league_name} ({len(csv_df)} матчей)")
-                    # Сохраняем в сессию, чтобы не перезагружать
                     st.session_state.uploaded_csvs[league_name] = csv_df
                 else:
                     st.warning(f"⚠️ Не удалось загрузить CSV для {league_name}. Будет использована упрощённая модель.")
@@ -702,7 +680,6 @@ for i, league_name in enumerate(league_names):
             away_clean = clean_team_name(away)
             match_id = f"{league_name}_{home}_{away}_{match_date}"
             
-            # ---- Ищем прогноз Bet Better ----
             ai_pick = None
             if (home, away) in betbetter_map:
                 ai_pick = betbetter_map[(home, away)]
@@ -714,7 +691,7 @@ for i, league_name in enumerate(league_names):
                         ai_pick = pick
                         break
             
-            # ---- Расчёт вероятностей (улучшенный алгоритм) ----
+            # ---- Расчёт вероятностей ----
             h_points = 0
             h_played = 1
             a_points = 0
@@ -731,19 +708,15 @@ for i, league_name in enumerate(league_names):
                 a_played = team_stats[away].get('played', 1)
                 if a_played > 0:
                     a_gd = (team_stats[away].get('goals_for', 0) - team_stats[away].get('goals_against', 0)) / a_played
-            
             h_ppg = h_points / h_played if h_played > 0 else 0
             a_ppg = a_points / a_played if a_played > 0 else 0
             
-            # Переменные для дополнительных факторов
             home_form_points = 0
             away_form_points = 0
             home_avg_scored = 0
             home_avg_conceded = 0
             away_avg_scored = 0
             away_avg_conceded = 0
-            home_home_form = 0
-            away_away_form = 0
             h2h_home = 0.33
             h2h_draw = 0.34
             h2h_away = 0.33
@@ -755,14 +728,12 @@ for i, league_name in enumerate(league_names):
                 away_csv_name = find_team_name_mapping(away, csv_team_names)
                 if home_csv_name and away_csv_name:
                     form_n = st.session_state.model_weights['form_matches']
-                    # Получаем расширенную статистику
                     home_stats = get_team_form_and_stats(csv_df, home_csv_name, form_n)
                     away_stats = get_team_form_and_stats(csv_df, away_csv_name, form_n)
-                    home_form_points, home_form_gd, home_avg_scored, home_avg_conceded, home_home_form, home_away_form, home_home_gd, home_away_gd = home_stats
-                    away_form_points, away_form_gd, away_avg_scored, away_avg_conceded, away_home_form, away_away_form, away_home_gd, away_away_gd = away_stats
+                    home_form_points, _, home_avg_scored, home_avg_conceded, _, _, _, _ = home_stats
+                    away_form_points, _, away_avg_scored, away_avg_conceded, _, _, _, _ = away_stats
                     h2h_home, h2h_draw, h2h_away = get_h2h(csv_df, home_csv_name, away_csv_name, 3)
             
-            # ---- Комбинированный рейтинг с дополнительными факторами ----
             wf = st.session_state.model_weights['weight_form']
             ws = st.session_state.model_weights['weight_season']
             wh = st.session_state.model_weights['weight_h2h']
@@ -770,27 +741,19 @@ for i, league_name in enumerate(league_names):
             hb = st.session_state.model_weights['home_boost']
             form_n = st.session_state.model_weights['form_matches']
             
-            # Нормализация формы (макс очков = 3*form_n)
             max_form_points = 3 * form_n
             home_form_ratio = min(home_form_points / max_form_points, 1.0)
             away_form_ratio = min(away_form_points / max_form_points, 1.0)
-            
-            # Сезонный рейтинг (очки за игру, макс 3)
             h_ppg_norm = min(h_ppg / 3.0, 1.0)
             a_ppg_norm = min(a_ppg / 3.0, 1.0)
-            
-            # Сила атаки и защиты (средние голы за матч)
-            # Используем разницу между забитыми и пропущенными как индикатор силы
             home_attack_defense = home_avg_scored - home_avg_conceded if (home_avg_scored > 0 or home_avg_conceded > 0) else 0
             away_attack_defense = away_avg_scored - away_avg_conceded if (away_avg_scored > 0 or away_avg_conceded > 0) else 0
-            # Нормализуем в диапазон 0-1 (примем макс разницу 3)
             home_ad_norm = min(max(home_attack_defense / 3.0, 0.0), 1.0)
             away_ad_norm = min(max(away_attack_defense / 3.0, 0.0), 1.0)
             
-            # Комбинируем
             home_strength = (home_form_ratio * wf) + (h_ppg_norm * ws) + (h2h_home * wh) + (home_ad_norm * wa)
             away_strength = (away_form_ratio * wf) + (a_ppg_norm * ws) + (h2h_away * wh) + (away_ad_norm * wa)
-            home_strength += hb  # бонус домашнего поля
+            home_strength += hb
             
             total_strength = home_strength + away_strength
             if total_strength > 0:
@@ -873,14 +836,16 @@ for i, league_name in enumerate(league_names):
                 stars = "⭐" * min(5, int(best_value * 20) + 1)
                 recommendation = f"{stars} {best_bet}"
             else:
-                max_prob = max(prob_home, prob_draw, prob_away)
-                if max_prob == prob_home:
-                    rec_text = f"Рекомендуем {home_clean} (вероятность {prob_home:.0%})"
-                elif max_prob == prob_draw:
-                    rec_text = f"Рекомендуем ничью (вероятность {prob_draw:.0%})"
-                else:
-                    rec_text = f"Рекомендуем {away_clean} (вероятность {prob_away:.0%})"
-                recommendation = f"📈 {rec_text}"
+                recommendation = "Нет явных валуйных ставок"
+            
+            max_prob = max(prob_home, prob_draw, prob_away)
+            if max_prob == prob_home:
+                likely_outcome = f"Победа {home_clean}"
+            elif max_prob == prob_draw:
+                likely_outcome = "Ничья"
+            else:
+                likely_outcome = f"Победа {away_clean}"
+            likely_text = f"{likely_outcome} ({max_prob:.0%})"
             
             extra_info = ""
             if csv_df is not None and not csv_df.empty and home_csv_name and away_csv_name:
@@ -905,7 +870,8 @@ for i, league_name in enumerate(league_names):
                 "is_value": best_value > 0 and home_odds is not None and draw_odds is not None and away_odds is not None,
                 "manual_input_needed": manual_input_needed,
                 "match_id": match_id,
-                "extra_info": extra_info
+                "extra_info": extra_info,
+                "likely_text": likely_text
             })
         
         update_odds_from_session()
@@ -961,7 +927,12 @@ for i, league_name in enumerate(league_names):
                                     st.caption(f"Кф: {row['Кф хозяев']:.2f} / {row['Кф ничья']:.2f} / {row['Кф гости']:.2f}")
                                 else:
                                     st.caption("Кф: — / — / —")
-                                st.markdown(f"**Рекомендация:** {row['Рекомендация']}")
+                                # --- Две строки рекомендаций ---
+                                st.markdown(f"**📈 Вероятный исход:** {row['likely_text']}")
+                                if row['is_value']:
+                                    st.markdown(f"**⭐ Валуйный исход:** {row['Рекомендация']}")
+                                else:
+                                    st.markdown(f"**⭐ Валуйный исход:** Нет явных валуйных ставок")
                                 
                                 is_selected = row['id'] in st.session_state.selected_matches
                                 if st.checkbox("➕ В комбинацию", value=is_selected, key=f"sel_{league_name}_{row['id']}"):
@@ -1022,7 +993,7 @@ for i, league_name in enumerate(league_names):
             fig.update_layout(barmode='group', yaxis_title='Вероятность', xaxis_tickangle=-45, height=400)
             st.plotly_chart(fig, use_container_width=True)
 
-# --- Вкладка "⭐ Лучшие матчи" (используем те же улучшения) ---
+# --- Вкладка "⭐ Лучшие матчи" ---
 with tabs[-1]:
     st.header("⭐ Лучшие матчи по валуйности")
     st.caption("Здесь собраны все матчи из всех лиг, отсортированные по убыванию валуйности (звёзд). Коэффициенты берутся из введённых в лигах и автоматически обновляются.")
@@ -1071,7 +1042,7 @@ with tabs[-1]:
             away_clean = clean_team_name(away)
             match_id = f"{league_name}_{home}_{away}_{match_date}"
             
-            # ---- Расчёт вероятностей (улучшенный) ----
+            # ---- Расчёт вероятностей ----
             h_points = 0
             h_played = 1
             a_points = 0
@@ -1125,10 +1096,10 @@ with tabs[-1]:
             away_form_ratio = min(away_form_points / max_form_points, 1.0)
             h_ppg_norm = min(h_ppg / 3.0, 1.0)
             a_ppg_norm = min(a_ppg / 3.0, 1.0)
-            home_ad = home_avg_scored - home_avg_conceded if (home_avg_scored > 0 or home_avg_conceded > 0) else 0
-            away_ad = away_avg_scored - away_avg_conceded if (away_avg_scored > 0 or away_avg_conceded > 0) else 0
-            home_ad_norm = min(max(home_ad / 3.0, 0.0), 1.0)
-            away_ad_norm = min(max(away_ad / 3.0, 0.0), 1.0)
+            home_attack_defense = home_avg_scored - home_avg_conceded if (home_avg_scored > 0 or home_avg_conceded > 0) else 0
+            away_attack_defense = away_avg_scored - away_avg_conceded if (away_avg_scored > 0 or away_avg_conceded > 0) else 0
+            home_ad_norm = min(max(home_attack_defense / 3.0, 0.0), 1.0)
+            away_ad_norm = min(max(away_attack_defense / 3.0, 0.0), 1.0)
             
             home_strength = (home_form_ratio * wf) + (h_ppg_norm * ws) + (h2h_home * wh) + (home_ad_norm * wa)
             away_strength = (away_form_ratio * wf) + (a_ppg_norm * ws) + (h2h_away * wh) + (away_ad_norm * wa)
@@ -1156,6 +1127,7 @@ with tabs[-1]:
             else:
                 source = f"📊 Улучшенная модель (CSV: {len(csv_df)} матчей)"
             
+            # ---- Коэффициенты ----
             home_odds = None
             away_odds = None
             draw_odds = None
@@ -1187,6 +1159,7 @@ with tabs[-1]:
                     draw_odds = 3.0
                     bookmaker_name = "Неизвестная БК"
             
+            # ---- Валуйность ----
             best_bet = None
             best_value = 0
             if home_odds and prob_home > 0 and prob_home > 1/home_odds:
@@ -1209,14 +1182,16 @@ with tabs[-1]:
                 stars = "⭐" * min(5, int(best_value * 20) + 1)
                 recommendation = f"{stars} {best_bet}"
             else:
-                max_prob = max(prob_home, prob_draw, prob_away)
-                if max_prob == prob_home:
-                    rec_text = f"Рекомендуем {home_clean} (вероятность {prob_home:.0%})"
-                elif max_prob == prob_draw:
-                    rec_text = f"Рекомендуем ничью (вероятность {prob_draw:.0%})"
-                else:
-                    rec_text = f"Рекомендуем {away_clean} (вероятность {prob_away:.0%})"
-                recommendation = f"📈 {rec_text}"
+                recommendation = "Нет явных валуйных ставок"
+            
+            max_prob = max(prob_home, prob_draw, prob_away)
+            if max_prob == prob_home:
+                likely_outcome = f"Победа {home_clean}"
+            elif max_prob == prob_draw:
+                likely_outcome = "Ничья"
+            else:
+                likely_outcome = f"Победа {away_clean}"
+            likely_text = f"{likely_outcome} ({max_prob:.0%})"
             
             all_results.append({
                 "id": match_id,
@@ -1236,7 +1211,8 @@ with tabs[-1]:
                 "Источник прогноза": source,
                 "value": best_value,
                 "is_value": best_value > 0 and home_odds is not None and draw_odds is not None and away_odds is not None,
-                "match_id": match_id
+                "match_id": match_id,
+                "likely_text": likely_text
             })
     
     if show_only_value:
@@ -1286,7 +1262,11 @@ with tabs[-1]:
                                     st.caption(f"Кф: {row['Кф хозяев']:.2f} / {row['Кф ничья']:.2f} / {row['Кф гости']:.2f}")
                                 else:
                                     st.caption("Кф: — / — / —")
-                                st.markdown(f"**Рекомендация:** {row['Рекомендация']}")
+                                st.markdown(f"**📈 Вероятный исход:** {row['likely_text']}")
+                                if row['is_value']:
+                                    st.markdown(f"**⭐ Валуйный исход:** {row['Рекомендация']}")
+                                else:
+                                    st.markdown(f"**⭐ Валуйный исход:** Нет явных валуйных ставок")
                                 
                                 is_selected = row['id'] in st.session_state.selected_matches
                                 if st.checkbox("➕ В комбинацию", value=is_selected, key=f"best_sel_{row['id']}"):
