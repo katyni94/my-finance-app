@@ -1,9 +1,3 @@
-streamlit
-yfinance
-pandas
-numpy
-plotly
-requests
-prophet
-requests
-beautifulsoup4
+Django>=5.2,<5.3
+gunicorn>=23,<24
+whitenoise>=6.9,<7
