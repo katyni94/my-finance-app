@@ -29,3 +29,7 @@ import {parseDividends,dividendSummary,estimate} from "./dividends.mjs";
 test("dividend records separate future from historical",()=>{const r=parseDividends({dividends:{columns:["registryclosedate","value","currencyid"],data:[["2025-06-01",10,"RUB"],["2026-02-01",20,"RUB"],["2027-01-01",30,"RUB"]]}});const s=dividendSummary(r,"2026-12-15",200);assert.equal(s.total,20);assert.equal(s.yield,10);assert.equal(s.upcoming.length,1);});
 test("lot and net hypothetical dividends",()=>{const s=estimate(1050,100,10,5,13);assert.equal(s.shares,10);assert.equal(s.left,50);assert.equal(s.net,43.5);});
 test("unknown dividend data not zero yield",()=>assert.equal(dividendSummary([],"2026-12-15",200).yield,null));
+
+import {residentDividendTax} from "./dividends.mjs";
+test("resident dividend tax threshold",()=>{assert.equal(residentDividendTax(100),13);assert.equal(residentDividendTax(200000,2300000),28000);});
+test("numeric string dividend",()=>{assert.equal(parseDividends({dividends:{columns:["registryclosedate","value","currencyid"],data:[["2026-01-01","12.5","RUB"]]}})[0].value,12.5);});
