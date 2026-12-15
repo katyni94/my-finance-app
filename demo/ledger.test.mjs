@@ -13,3 +13,7 @@ test("cannot remove initial funding",()=>{const s=sample();assert.throws(()=>val
 
 import {parseMarket} from "./market.mjs";
 test("market data joins by ticker and never substitutes previous price",()=>{const r=parseMarket({securities:{columns:["SECID","BOARDID","SHORTNAME","LOTSIZE","PREVPRICE"],data:[["AAA","TQBR","Test",10,90],["BBB","TQBR","Other",1,100]]},marketdata:{columns:["SECID","LAST","SYSTIME"],data:[["BBB",110,"2026-01-01 10:00:00"],["AAA",null,null]]}});assert.equal(r[0].price,null);assert.equal(r[0].previous,90);assert.equal(r[1].price,110);});
+
+import {parseHistory,summarize} from "./history.mjs";
+test("history statistics and missing prices",()=>{const p=parseHistory({history:{columns:["TRADEDATE","CLOSE","LOW","HIGH","VOLUME"],data:[["2026-01-01",100,95,105,20],["2026-01-02",110,100,115,30],["2026-01-03",null,null,null,null]]}});assert.equal(p.length,2);const s=summarize(p);assert.ok(Math.abs(s.change-10)<1e-8);assert.equal(s.low,95);assert.equal(s.high,115);assert.equal(s.volume,50);assert.equal(s.volatility,null);});
+test("no history is not zero return",()=>assert.equal(summarize([]),null));
