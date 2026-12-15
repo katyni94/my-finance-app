@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block content %}
+<a href="{% url 'home' %}">← Мой портфель</a><h1>Новая операция</h1>
+<section><p>Для покупки или продажи укажи общую стоимость без комиссии, не цену одной акции. Для пополнения и дивидендов количество не требуется.</p><form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Сохранить</button></form></section>
+{% endblock %}
