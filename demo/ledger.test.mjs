@@ -17,3 +17,10 @@ test("market data joins by ticker and never substitutes previous price",()=>{con
 import {parseHistory,summarize} from "./history.mjs";
 test("history statistics and missing prices",()=>{const p=parseHistory({history:{columns:["TRADEDATE","CLOSE","LOW","HIGH","VOLUME"],data:[["2026-01-01",100,95,105,20],["2026-01-02",110,100,115,30],["2026-01-03",null,null,null,null]]}});assert.equal(p.length,2);const s=summarize(p);assert.ok(Math.abs(s.change-10)<1e-8);assert.equal(s.low,95);assert.equal(s.high,115);assert.equal(s.volume,50);assert.equal(s.volatility,null);});
 test("no history is not zero return",()=>assert.equal(summarize([]),null));
+
+import {compare,payment} from "./strategy.mjs";
+const mortgage={debt:120000,rate:0,months:12,capital:60000,horizon:12,deposit:0,stock:0,prepay:50,save:25,mode:"term"};
+test("equal cash flows at zero rates",()=>{const r=compare(mortgage);assert.equal(r.base,10000);for(const s of r.scenarios){assert.equal(s.net,60000);assert.equal(s.balance,0);}assert.equal(r.scenarios[0].closed,6);});
+test("lower payment preserves cash budget",()=>{const r=compare({...mortgage,mode:"payment"});assert.equal(r.scenarios[0].payment,5000);assert.equal(r.scenarios[0].bank,60000);});
+test("invalid split",()=>assert.throws(()=>compare({...mortgage,prepay:80,save:30})));
+test("positive interest reduced by prepayment",()=>{const r=compare({...mortgage,rate:10});assert.ok(r.scenarios[0].interest<r.scenarios[1].interest);});
