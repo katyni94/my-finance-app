@@ -24,3 +24,8 @@ test("equal cash flows at zero rates",()=>{const r=compare(mortgage);assert.equa
 test("lower payment preserves cash budget",()=>{const r=compare({...mortgage,mode:"payment"});assert.equal(r.scenarios[0].payment,5000);assert.equal(r.scenarios[0].bank,60000);});
 test("invalid split",()=>assert.throws(()=>compare({...mortgage,prepay:80,save:30})));
 test("positive interest reduced by prepayment",()=>{const r=compare({...mortgage,rate:10});assert.ok(r.scenarios[0].interest<r.scenarios[1].interest);});
+
+import {parseDividends,dividendSummary,estimate} from "./dividends.mjs";
+test("dividend records separate future from historical",()=>{const r=parseDividends({dividends:{columns:["registryclosedate","value","currencyid"],data:[["2025-06-01",10,"RUB"],["2026-02-01",20,"RUB"],["2027-01-01",30,"RUB"]]}});const s=dividendSummary(r,"2026-12-15",200);assert.equal(s.total,20);assert.equal(s.yield,10);assert.equal(s.upcoming.length,1);});
+test("lot and net hypothetical dividends",()=>{const s=estimate(1050,100,10,5,13);assert.equal(s.shares,10);assert.equal(s.left,50);assert.equal(s.net,43.5);});
+test("unknown dividend data not zero yield",()=>assert.equal(dividendSummary([],"2026-12-15",200).yield,null));
